@@ -3,108 +3,93 @@ using Bootcamp.Application;
 using Bootcamp.Data.Contexts;
 using Bootcamp.Data.Repositories;
 using Bootcamp.Domain.Interfaces;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
-using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Identity.Web;
 using Microsoft.OpenApi.Models;
+using System.Reflection;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-builder.Services.AddDataProtection();
-
-// Add CORS policy to allow Swagger UI to access the API
+// Add CORS policy to allow UI to access the API
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowSwagger", policy =>
+    options.AddPolicy("AllowUI", policy =>
     {
-        policy.WithOrigins("https://localhost:7239") // Swagger UI url
+        policy.WithOrigins("https://localhost:7103") // UI url
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials(); // Must be enabled to allow cookies and authentication headers
     });
 });
 
-// Add Azure AD authentication
-builder.Services.AddAuthentication(OpenIdConnectDefaults.AuthenticationScheme)
-    .AddMicrosoftIdentityWebApp(builder.Configuration.GetSection("AzureAd"))
-    .EnableTokenAcquisitionToCallDownstreamApi()
-    .AddInMemoryTokenCaches();
+// Add authentication with explicit JWT Bearer scheme
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddMicrosoftIdentityWebApi(builder.Configuration.GetSection("AzureAd"),
+        jwtBearerScheme: JwtBearerDefaults.AuthenticationScheme);
 
-builder.Services.AddAuthentication("Bearer")
-      .AddJwtBearer("Bearer", options =>
-      {
-          var instance = builder.Configuration["AzureAd:Instance"];
-          var tenantId = builder.Configuration["AzureAd:TenantId"];
-          var clientId = builder.Configuration["AzureAd:ClientId"];
+// Configure JWT validation options
+builder.Services.Configure<JwtBearerOptions>(
+    JwtBearerDefaults.AuthenticationScheme,
+    options =>
+    {
+        // Allows detailed errors in development environment
+        options.IncludeErrorDetails = true;
 
-          options.Authority = $"{instance}{tenantId}/v2.0";
-          options.Audience = clientId;
-      });
+        // Validate the 'scope' claim in the token
+        options.TokenValidationParameters.ValidIssuers = new[]
+        {
+            $"https://login.microsoftonline.com/{builder.Configuration["AzureAd:TenantId"]}/v2.0"
+        };
+    });
 
+// Add authorization policy
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("ValidateToken", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireClaim("scp", "api.req"); // Validate custom scope claim
+    });
+
+builder.Services.AddAuthorization();
 builder.Services.AddControllers();
+
+builder.Services.AddEndpointsApiExplorer();
+
+// Add Swagger services
+// Register the Swagger generator, defining 1 or more Swagger documents
+builder.Services.AddSwaggerGen(c =>
+{
+    c.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Bootcamp API",
+        Version = "v1",
+        Description = "An API to perform Employee operations",
+        TermsOfService = new Uri("https://example.com/terms"),
+        Contact = new OpenApiContact
+        {
+            Name = "Johnny Chu",
+            Email = "johnnychu1023@outlook.com",
+            Url = new Uri("https://twitter.com/jwalkner"),
+        },
+        License = new OpenApiLicense
+        {
+            Name = "Bootcamp API LICX",
+            Url = new Uri("https://example.com/license"),
+        }
+    });
+
+    // Set the comments path for the Swagger JSON and UI.
+    var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+    c.IncludeXmlComments(xmlPath);
+});
 
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(c =>
-{
-    c.AddSecurityDefinition("oauth2", new OpenApiSecurityScheme
-    {
-        Type = SecuritySchemeType.OAuth2,
-        Flows = new OpenApiOAuthFlows
-        {
-            AuthorizationCode = new OpenApiOAuthFlow
-            {
-                AuthorizationUrl = new Uri($"https://login.microsoftonline.com/{builder.Configuration["AzureAd:TenantId"]}/oauth2/v2.0/authorize"),
-                TokenUrl = new Uri($"https://login.microsoftonline.com/{builder.Configuration["AzureAd:TenantId"]}/oauth2/v2.0/token"),
-                Scopes = new Dictionary<string, string>
-                {
-                    { "openid", "OpenID" },
-                    { "profile", "User Profile" }
-                }
-            }
-        }
-    });
-});
 
-builder.Services.Configure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options =>
-{
-    options.Events.OnTokenValidated = async context =>
-    {
-        // Get the access token from the authentication result
-        var accessToken = context.SecurityToken.RawData;
+builder.Services.AddHttpContextAccessor();
 
-        // Get the data protector
-        var dataProtector = context.HttpContext.RequestServices
-            .GetRequiredService<IDataProtectionProvider>()
-            .CreateProtector("AccessTokenProtector");
-
-        var protectedToken = dataProtector.Protect(accessToken);
-
-        context.Response.Cookies.Append(
-            "AccessToken",
-            protectedToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.Strict,
-                Expires = DateTimeOffset.UtcNow.AddHours(1)
-            });
-
-        // Build the redirect URL to a blank page with the access token as a query parameter
-        var redirectUrl = "https://localhost:7239/";
-
-        // Redirect the user to the blank page
-        context.Response.Redirect(redirectUrl);
-
-        // Mark the response as handled
-        context.HandleResponse();
-        await Task.CompletedTask;
-    };
-});
 
 builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssemblyContaining<ApplicationAssemblyMarker>());
@@ -122,15 +107,23 @@ var app = builder.Build();
 // Register exception handler middleware
 app.UseMiddleware<ExceptionHandlerMiddleware>();
 
-// Configure the HTTP request pipeline.  
+// Configure the HTTP request pipeline.
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+}
+
+// Register exception handler middleware
+app.UseMiddleware<ExceptionHandlerMiddleware>();
+
+// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
     app.UseSwagger();
     app.UseSwaggerUI(c =>
     {
-        c.SwaggerEndpoint("/swagger/v1/swagger.json", "My API V1");
-        c.RoutePrefix = string.Empty; // Set Swagger UI at the app's root
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Bootcamp API V1");
     });
 }
 
@@ -138,9 +131,7 @@ app.UseHttpsRedirection();
 
 app.UseRouting();
 app.UseCookiePolicy();
-app.UseCors("AllowSwagger");
-
-app.UseMiddleware<AccessTokenMiddleware>();
+app.UseCors("AllowUI");
 
 app.UseAuthentication();
 app.UseAuthorization();
