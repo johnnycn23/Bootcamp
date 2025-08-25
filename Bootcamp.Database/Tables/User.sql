@@ -1,0 +1,17 @@
+﻿CREATE TABLE [dbo].[User]
+(
+    [Id] INT NOT NULL PRIMARY KEY IDENTITY,
+    [UserName] NVARCHAR(100) NOT NULL,
+    [FirstName] NVARCHAR(50) NOT NULL,
+    [LastName] NVARCHAR(50) NOT NULL,
+    [Email] NVARCHAR(256) NOT NULL,
+    [PhoneNumber] NVARCHAR(15) NULL,
+    [IsActive] BIT NOT NULL DEFAULT 1,
+    [CreatedDate] DATETIME2(0) NOT NULL DEFAULT SYSUTCDATETIME(),
+    [CreatedBy] NVARCHAR(128) NOT NULL DEFAULT 'System',
+    [UpdatedDate] DATETIME2(0) NOT NULL DEFAULT SYSUTCDATETIME(),
+    [UpdatedBy] NVARCHAR(128) NOT NULL DEFAULT 'System',
+    
+    CONSTRAINT [UQ_User_Email] UNIQUE ([Email]),
+    CONSTRAINT [CK_User_Email] CHECK ([Email] LIKE '%_@__%.__%')
+)
