@@ -37,10 +37,10 @@ builder.Services.Configure<JwtBearerOptions>(
         options.IncludeErrorDetails = true;
 
         // Validate the 'scope' claim in the token
-        options.TokenValidationParameters.ValidIssuers = new[]
-        {
+        options.TokenValidationParameters.ValidIssuers =
+        [
             $"https://login.microsoftonline.com/{builder.Configuration["AzureAd:TenantId"]}/v2.0"
-        };
+        ];
     });
 
 // Add authorization policy
@@ -76,6 +76,33 @@ builder.Services.AddSwaggerGen(c =>
         {
             Name = "Bootcamp API LICX",
             Url = new Uri("https://example.com/license"),
+        }
+    });
+
+    // Add JWT Bearer security definition
+    c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Description = "JWT Authorization header using the Bearer scheme. Example: \"Bearer {token}\"",
+        Name = "Authorization",
+        In = ParameterLocation.Header,
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT"
+    });
+
+    // Add security requirement to use Bearer token globally
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference
+                {
+                    Type = ReferenceType.SecurityScheme,
+                    Id = "Bearer"
+                }
+            },
+            Array.Empty<string>()
         }
     });
 

@@ -27,11 +27,13 @@ namespace Bootcamp.API.Controllers
             var claims = User.Claims.Select(c => new { c.Type, c.Value }).ToList();
             var userName = User.FindFirst("name")?.Value ?? User.FindFirst(ClaimTypes.Name)?.Value;
             var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var email = User.FindFirst(ClaimTypes.Email)?.Value ?? User.FindFirst("email")?.Value;
 
             return Ok(new
             {
                 Message = $"Hello {userName}!",
                 UserId = userId,
+                Email = email,
                 Claims = claims
             });
         }

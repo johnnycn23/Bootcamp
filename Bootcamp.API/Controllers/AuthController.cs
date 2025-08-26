@@ -73,11 +73,19 @@ namespace Bootcamp.API.Controllers
                 .AcquireTokenByAuthorizationCode([customScope], code)
                 .ExecuteAsync();
 
+            // Parse the ID token to extract claims
+            var handler = new JwtSecurityTokenHandler();
+            var jwtToken = handler.ReadJwtToken(result.IdToken);
+
+            // Try to get the email from claims
+            var email = jwtToken.Claims.FirstOrDefault(c => c.Type == "email" || c.Type == "preferred_username")?.Value;
+
             return Ok(new
             {
-                access_token = result.AccessToken,
-                expires_in = (int)(result.ExpiresOn - DateTimeOffset.UtcNow).TotalSeconds,
-                id_token = result.IdToken
+                Email = email,
+                AccessToken = result.AccessToken,
+                ExpiresIn = (int)(result.ExpiresOn - DateTimeOffset.UtcNow).TotalSeconds,
+                IdToken = result.IdToken
             });
         }
 
@@ -86,8 +94,8 @@ namespace Bootcamp.API.Controllers
         /// </summary>
         /// <returns></returns>
         [AllowAnonymous]
-        [HttpGet("logout")]
-        public IActionResult Logout()
+        [HttpGet("get-logout-url")]
+        public IActionResult GetLogoutUrl()
         {
             var clientId = _configuration["AzureAd:ClientId"];
             var postLogoutUri = _configuration["AzureAd:PostLogoutRedirectUri"];
