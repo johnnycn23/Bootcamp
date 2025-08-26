@@ -1,17 +1,43 @@
 ﻿using Bootcamp.Application.User.Commands;
 using Bootcamp.Application.User.Queries;
 using MediatR;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Identity.Web.Resource;
+using System.Security.Claims;
 
 namespace Bootcamp.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    [Authorize]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [RequiredScope(RequiredScopesConfigurationKey = "AzureAd:Scopes")]
     public class UserController(IMediator mediator) : ControllerBase
     {
         private readonly IMediator _mediator = mediator;
+
+        /// <summary>
+        /// Gets user information from the JWT token claims.
+        /// </summary>
+        /// <returns></returns>
+        [HttpGet("get-login-info")]
+        public IActionResult GetLoginInfo()
+        {
+            var claims = User.Claims.Select(c => new { c.Type, c.Value }).ToList();
+            var userName = User.FindFirst("name")?.Value ?? User.FindFirst(ClaimTypes.Name)?.Value;
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var email = User.FindFirst(ClaimTypes.Email)?.Value ?? User.FindFirst("email")?.Value;
+
+            return Ok(new
+            {
+                Message = $"Hello {userName}!",
+                UserId = userId,
+                Email = email,
+                Claims = claims
+            });
+        }
+
 
         /// <summary>
         /// Retrieves a list of users based on the specified query parameters.
